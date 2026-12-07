@@ -1,0 +1,21 @@
+# Optional override: use REAL Vertex AI from your laptop while the rest
+# of the stack stays local.
+#
+#   gcloud auth application-default login
+#   # set AI_PROVIDER=vertex and GCP_PROJECT=<your-project> in .env
+#   docker compose -f docker-compose.yml -f docker-compose.gcp.yml up --build
+#
+# Your Application Default Credentials file is mounted read-only; no key
+# file is ever copied into an image or committed to git.
+services:
+  app-processor:
+    environment:
+      GOOGLE_APPLICATION_CREDENTIALS: /secrets/adc.json
+    volumes:
+      - ${HOME}/.config/gcloud/application_default_credentials.json:/secrets/adc.json:ro
+
+  ai-worker:
+    environment:
+      GOOGLE_APPLICATION_CREDENTIALS: /secrets/adc.json
+    volumes:
+      - ${HOME}/.config/gcloud/application_default_credentials.json:/secrets/adc.json:ro

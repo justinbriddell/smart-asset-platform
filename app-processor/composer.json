@@ -1,0 +1,14 @@
+{
+    "name": "smart-asset/app-processor",
+    "description": "Smart Asset Platform web tier (upload, dashboard, search)",
+    "type": "project",
+    "require": {
+        "php": ">=8.2",
+        "google/cloud-storage": "^1.42"
+    },
+    "config": {
+        "vendor-dir": "vendor",
+        "optimize-autoloader": true,
+        "sort-packages": true
+    }
+}

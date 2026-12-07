@@ -1,0 +1,102 @@
+# =====================================================================
+# CI/CD pipeline — runs on every push/merge to main (Cloud Build trigger)
+# and for the first deploy (scripts/02-first-deploy.sh).
+#   test -> build (multi-stage) -> push to Artifact Registry -> deploy to Cloud Run
+# Runs as cloudbuild-deployer-sa (least privilege). No secrets in this file:
+# DB_PASS is mounted from Secret Manager at runtime by Cloud Run.
+# =====================================================================
+substitutions:
+  _REGION: us-central1
+  _AR_REPO: smart-asset
+  _BUCKET: ${PROJECT_ID}-assets
+  _SQL_CONN: ${PROJECT_ID}:${_REGION}:smart-asset-db
+  _DB_NAME: assets
+  _DB_USER: appuser
+  _GEMINI_MODEL: gemini-3.5-flash
+  _IMG_BASE: ${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_AR_REPO}
+
+options:
+  dynamicSubstitutions: true
+  logging: CLOUD_LOGGING_ONLY      # required when using a user-managed service account
+
+steps:
+  # ---------- quality gates ----------
+  - id: test-worker
+    name: python:3.11-slim
+    dir: ai-worker
+    entrypoint: bash
+    args: ["-c", "pip install -q -r requirements-dev.txt && python -m pytest -q tests"]
+
+  - id: lint-php
+    name: php:8.3-cli
+    waitFor: ["-"]
+    entrypoint: bash
+    args: ["-c", "set -e; for f in $$(find app-processor/src -name '*.php'); do php -l \"$$f\"; done"]
+
+  # ---------- build (multi-stage Dockerfiles) ----------
+  - id: build-app
+    name: gcr.io/cloud-builders/docker
+    waitFor: ["lint-php"]
+    args: ["build", "-t", "${_IMG_BASE}/app-processor:${BUILD_ID}", "-t", "${_IMG_BASE}/app-processor:latest", "app-processor"]
+
+  - id: build-worker
+    name: gcr.io/cloud-builders/docker
+    waitFor: ["test-worker"]
+    args: ["build", "-f", "ai-worker/Dockerfile", "-t", "${_IMG_BASE}/ai-worker:${BUILD_ID}", "-t", "${_IMG_BASE}/ai-worker:latest", "."]
+
+  # ---------- push to Artifact Registry ----------
+  - id: push-app
+    name: gcr.io/cloud-builders/docker
+    waitFor: ["build-app"]
+    args: ["push", "--all-tags", "${_IMG_BASE}/app-processor"]
+  - id: push-worker
+    name: gcr.io/cloud-builders/docker
+    waitFor: ["build-worker"]
+    args: ["push", "--all-tags", "${_IMG_BASE}/ai-worker"]
+
+  # ---------- deploy to Cloud Run ----------
+  - id: deploy-worker
+    name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
+    waitFor: ["push-worker"]
+    entrypoint: gcloud
+    args:
+      - run
+      - deploy
+      - ai-worker
+      - --image=${_IMG_BASE}/ai-worker:${BUILD_ID}
+      - --region=${_REGION}
+      - --service-account=asset-pipeline-sa@${PROJECT_ID}.iam.gserviceaccount.com
+      # Private by default: no allUsers binding is ever added for the worker.
+      - --add-cloudsql-instances=${_SQL_CONN}
+      - --set-env-vars=ENV_MODE=gcp,AI_PROVIDER=vertex,GCP_PROJECT=${PROJECT_ID},GEMINI_MODEL=${_GEMINI_MODEL},GEMINI_LOCATION=global,EMBED_LOCATION=${_REGION},DB_SOCKET=/cloudsql/${_SQL_CONN},DB_NAME=${_DB_NAME},DB_USER=${_DB_USER}
+      - --set-secrets=DB_PASS=db-pass:latest
+      - --memory=1Gi
+      - --cpu=1
+      - --concurrency=4
+      - --timeout=600
+      - --min-instances=0
+      - --max-instances=3
+
+  - id: deploy-app
+    name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
+    waitFor: ["push-app"]
+    entrypoint: gcloud
+    args:
+      - run
+      - deploy
+      - app-processor
+      - --image=${_IMG_BASE}/app-processor:${BUILD_ID}
+      - --region=${_REGION}
+      - --service-account=asset-web-sa@${PROJECT_ID}.iam.gserviceaccount.com
+      - --add-cloudsql-instances=${_SQL_CONN}
+      - --set-env-vars=ENV_MODE=gcp,AI_PROVIDER=vertex,GCP_PROJECT=${PROJECT_ID},GCS_BUCKET=${_BUCKET},EMBED_LOCATION=${_REGION},DB_SOCKET=/cloudsql/${_SQL_CONN},DB_NAME=${_DB_NAME},DB_USER=${_DB_USER}
+      - --set-secrets=DB_PASS=db-pass:latest
+      - --memory=512Mi
+      - --min-instances=0
+      - --max-instances=5
+
+images:
+  - ${_IMG_BASE}/app-processor:${BUILD_ID}
+  - ${_IMG_BASE}/ai-worker:${BUILD_ID}
+
+timeout: 1800s
