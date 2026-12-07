@@ -34,8 +34,10 @@ exists gcloud pubsub subscriptions describe "${DLQ_TOPIC}-hold" || \
 
 say "GCS -> Pub/Sub notification (OBJECT_FINALIZE on uploads/)"
 GCS_AGENT="$(gcloud storage service-agent --project="$PROJECT_ID")"
-gcloud pubsub topics add-iam-policy-binding "$TOPIC" \
-  --member="serviceAccount:${GCS_AGENT}" --role=roles/pubsub.publisher >/dev/null
+for i in $(seq 1 20); do
+  gcloud pubsub topics add-iam-policy-binding "$TOPIC" --member="serviceAccount:${GCS_AGENT}" --role=roles/pubsub.publisher >/dev/null 2>&1 && break
+  echo "  GCS agent not visible to IAM yet (try $i/20), waiting 30s..."; sleep 30
+done
 if ! gcloud storage buckets notifications list "gs://$BUCKET" --format='value(topic)' 2>/dev/null | grep -q "$TOPIC"; then
   gcloud storage buckets notifications create "gs://$BUCKET" --topic="$TOPIC" \
     --event-types=OBJECT_FINALIZE --object-prefix=uploads/ --payload-format=json
