@@ -8,8 +8,8 @@ A multimodal "smart asset" management platform. Users upload images, PDFs, audio
 
 | | |
 |---|---|
-| **Live instance** | `https://app-processor-XXXXXXXX-uc.a.run.app` ← *replace after deploy* |
-| **Repo** | `https://github.com/<you>/smart-asset-platform` |
+| **Live instance** | https://app-processor-f52nqhjoaa-uc.a.run.app |
+| **Repo** | https://github.com/justinbriddell/smart-asset-platform |
 | **Step-by-step build guide** | [`docs/STEP-BY-STEP.md`](docs/STEP-BY-STEP.md) |
 
 ---

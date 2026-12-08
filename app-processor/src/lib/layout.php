@@ -45,7 +45,7 @@ function page_footer(): void
     ?>
 </main>
 <footer class="container-xl pb-4 small text-muted">
-  CIS3100 Final Project · Multimodal Smart Asset Management Platform · Justin Briddell
+  CIS3100 Final Project · Multimodal Smart Asset Management Platform · Justin Briddell · deployed via Cloud Build CI/CD
 </footer>
 <script src="/static/app.js"></script>
 </body>
